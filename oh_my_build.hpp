@@ -10,10 +10,21 @@
 #include <iostream>
 
 #ifdef _WIN32
-#define WIN 1
-#include <windows.h>
+    #define WIN 1
+    #include <windows.h>
+    #define _EX ".exe"
 #else
-#define WIN 0
+    #define WIN 0
+    #define _EX ""
+#endif
+
+//if you want to use other compilers
+//define GEN before include oh_my_build.hpp
+#ifdef GEN
+#elif defined(__clang__)
+    #define GEN "clang++"
+#else
+    #define GEN "g++"
 #endif
 
 #define AUTO_REBUILD(argc,argv) {ombd::_rebuild(__FILE__,argc,argv);}
@@ -36,16 +47,6 @@ namespace ombd {
     #else
         inline void om_log(std::initializer_list<option> options){}
     #endif
-    inline void cmd(std::initializer_list<option> options,bool cmd_info=1){
-        #ifdef _WIN32
-            std::string m_cmd{};
-            for(const auto& i:options){m_cmd+=i.data+" ";}
-            if(cmd_info){info({"[CMD]: ",m_cmd});}
-            system(m_cmd.c_str());
-        #else
-            static_assert(0, "TODO");
-        #endif
-    }
     inline void cmd(const std::vector<option>& options,bool cmd_info=1){
         #ifdef _WIN32
             std::string m_cmd{};
@@ -59,8 +60,8 @@ namespace ombd {
     inline bool later(const fs::path& file1,const fs::path& file2){return fs::last_write_time(file1)>fs::last_write_time(file2);}
     inline void _rebuild(const char* file,int argc,char* argv[]){
     if(later(argv[0],file)){return;}
-        fs::rename(argv[0],fs::path(argv[0]).parent_path()/"old_ombd.exe");
-        cmd({   "g++",
+        fs::rename(argv[0],fs::path(argv[0]).parent_path()/"old_ombd" _EX);
+        cmd({   GEN,
                 fs::path(file),
                 "-o",
                 fs::path(argv[0]),
@@ -83,10 +84,12 @@ namespace ombd {
             "\n"
             "}\n";
         of.close();
-        cmd({   "g++",
+        fs::path p{fs::path(file).parent_path()};
+        if(fs::exists(p/"ombd" _EX)){fs::rename(p/"ombd" _EX, p/"old_ombd" _EX);}
+        cmd({   GEN,
                 new_path,
                 "-o",
-                fs::path(file).parent_path()/"ombd.exe",
+                p/"ombd" _EX,
                 "-std=c++17"
         });
     }
@@ -125,8 +128,8 @@ namespace ombd {
         static fs::path main;
         inline std::vector<option> auto_cmd(fs::path from,std::string name="",fs::path to="src/build"){
             if(name.empty()){name=from.stem().string();}
-            if(from.extension()==".cpp"){return {"g++","-c",work_space/from,"-o",work_space/to/(name+".o")};}
-            if(from.extension()==".o"){return {"g++",work_space/from,"-o",work_space/to/(name+".exe")};}
+            if(from.extension()==".cpp"){return {GEN,"-c",work_space/from,"-o",work_space/to/(name+".o")};}
+            if(from.extension()==".o"){return {GEN,work_space/from,"-o",work_space/to/(name+_EX)};}
             return {};
         }
         inline void auto_cpp_to_o(const fs::path& target,const fs::path& range=""){
@@ -144,7 +147,7 @@ namespace ombd {
             cmd(command[target]);
         }
         inline bool _depend_check_head(const fs::path& target){
-            //info({"    target:",target," ",std::to_string(fs::last_write_time(target).time_since_epoch().count())});
+            om_log({"    target:",target," ",std::to_string(fs::last_write_time(target).time_since_epoch().count())});
             std::unordered_set<fs::path> checked;
             std::queue<fs::path> now;
             bool need{0};
@@ -154,8 +157,8 @@ namespace ombd {
                     info({"error: ",now.front()," don't exist, depended by ",target});
                     exit(1);
                 }
-                if(!checked.insert(target).second){now.pop();continue;}
-                //info({"    compare:",now.front()," ",std::to_string(fs::last_write_time(now.front()).time_since_epoch().count())});
+                if(!checked.insert(now.front()).second){now.pop();continue;}
+                om_log({"    compare:",now.front()," ",std::to_string(fs::last_write_time(now.front()).time_since_epoch().count())});
                 if(later(now.front(), target)){need=1;break;}
                 for(const auto& i:dependency[now.front()]){now.push(i);}
                 now.pop();
