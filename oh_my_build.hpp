@@ -19,7 +19,8 @@
 #endif
 
 //if you want to use other compilers
-//define GEN before include oh_my_build.hpp
+//define GEN as its command
+//before include oh_my_build.hpp
 #ifdef GEN
 #elif defined(__clang__)
     #define GEN "clang++"
@@ -38,12 +39,24 @@ namespace ombd {
         option(const std::string& str):data(str){}
         option(const fs::path& path):data(path.string()){}
     };
-    inline void info(std::initializer_list<option> options){
+    //define NO_COLOR to remove color
+    #ifdef NO_COLOR
+        #define om_color(x) ""
+    #else
+        #define om_color(x) ("\033[" #x "m")
+    #endif
+    #define red     om_color(31)
+    #define green   om_color(32)
+    #define yellow  om_color(33)
+    #define blue    om_color(34)
+    #define clr   om_color(0)
+    inline void info(std::initializer_list<option> options,const char* color=clr){
+        std::cout<<color;
         for(const auto& i:options){std::cout<<i.data;}
-        std::cout<<std::endl;
+        std::cout<<clr<<std::endl;
     }
     #ifdef LOG_INFO
-        inline void om_log(std::initializer_list<option> options){info(options);}
+        inline void om_log(std::initializer_list<option> options){info(options,blue);}
     #else
         inline void om_log(std::initializer_list<option> options){}
     #endif
@@ -51,8 +64,12 @@ namespace ombd {
         #ifdef _WIN32
             std::string m_cmd{};
             for(const auto& i:options){m_cmd+=i.data+" ";}
-            if(cmd_info){info({"[CMD]: ",m_cmd});}
-            system(m_cmd.c_str());
+            if(cmd_info){info({"[CMD]: ",m_cmd},yellow);}
+            int r=system(m_cmd.c_str());
+            if(r!=0){
+                info({"\tERROR: fail to execute command: ",m_cmd},red);
+                info({"\tEXIT CODE = ",std::to_string(r)},red);
+            }
         #else
             static_assert(0, "TODO");
         #endif
@@ -67,7 +84,7 @@ namespace ombd {
                 fs::path(argv[0]),
                 "-std=c++17"
         });
-        info({"already self rebuild"});
+        info({"already self rebuild"},green);
         cmd({argv[0]},0);
         exit(0);
     }
@@ -80,7 +97,7 @@ namespace ombd {
             "int main(int argc,char* argv[]){\n"
             "\tAUTO_REBUILD(argc,argv);\n"
             "\tusing namespace ombd;\n"
-            "\tinfo({\"oh my build!\"});\n"
+            "\tinfo({\"oh my build!\"},green);\n"
             "\n"
             "}\n";
         of.close();
@@ -154,7 +171,7 @@ namespace ombd {
             for(const auto& i:dependency[target]){now.push(i);}
             while(!now.empty()){
                 if(!fs::exists(now.front())){
-                    info({"error: ",now.front()," don't exist, depended by ",target});
+                    info({"ERROR: ",now.front()," don't exist, depended by ",target},red);
                     exit(1);
                 }
                 if(!checked.insert(now.front()).second){now.pop();continue;}
@@ -172,7 +189,7 @@ namespace ombd {
             if(entrance){checked.clear();}
             else{if((!need)&&fs::exists(last)){need=later(target, last);}}
             if(!checked.insert(target).second){
-                info({"only head-file can depend each other"});
+                info({"ERROR: ","only head-file can depend each other!"},red);
                 exit(1);
             }
             for(const auto& i:dependency[target]){
