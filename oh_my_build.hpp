@@ -64,12 +64,13 @@ namespace ombd {
         #ifdef _WIN32
             std::string m_cmd{};
             for(const auto& i:options){m_cmd+=i.data+" ";}
-            if(cmd_info){info({"[CMD]: ",m_cmd},yellow);}
+            if(cmd_info){info({"[CMD]: ",clr,m_cmd},yellow);}
             int r=system(m_cmd.c_str());
             if(r!=0){
                 info({"\tERROR: fail to execute command: ",m_cmd},red);
                 info({"\tEXIT CODE = ",std::to_string(r)},red);
-            }
+                exit(1);
+            }else if(cmd_info){info({"done."},green);}
         #else
             static_assert(0, "TODO");
         #endif
@@ -83,7 +84,7 @@ namespace ombd {
                 "-o",
                 fs::path(argv[0]),
                 "-std=c++17"
-        });
+        },0);
         info({"already self rebuild"},green);
         cmd({argv[0]},0);
         exit(0);
@@ -111,6 +112,7 @@ namespace ombd {
         });
     }
     namespace Task{
+        static std::vector<std::pair<fs::path,fs::path>> _star_check{};
         static std::unordered_map<fs::path,std::unordered_set<fs::path>> dependency;
         inline void depend(fs::path target,std::initializer_list<fs::path> depends){
             auto findstar=[](const std::string& s)->bool{
@@ -130,6 +132,7 @@ namespace ombd {
                     dependency[target].insert(i);
                     continue;
                 }
+                _star_check.emplace_back(target,i);
                 for(const auto& j:fs::directory_iterator(i.parent_path())){
                     if(matchstar(i.filename().string(), j.path().filename().string())){
                         dependency[target].insert(j.path());
@@ -164,46 +167,46 @@ namespace ombd {
             cmd(command[target]);
         }
         inline bool _depend_check_head(const fs::path& target){
-            om_log({"    target:",target," ",std::to_string(fs::last_write_time(target).time_since_epoch().count())});
+            om_log({"\t\ttarget:",target,"\t",std::to_string(fs::last_write_time(target).time_since_epoch().count())});
             std::unordered_set<fs::path> checked;
             std::queue<fs::path> now;
             bool need{0};
             for(const auto& i:dependency[target]){now.push(i);}
             while(!now.empty()){
                 if(!fs::exists(now.front())){
-                    info({"ERROR: ",now.front()," don't exist, depended by ",target},red);
+                    info({"\tERROR: ",now.front()," don't exist, depended by ",target},red);
                     exit(1);
                 }
                 if(!checked.insert(now.front()).second){now.pop();continue;}
-                om_log({"    compare:",now.front()," ",std::to_string(fs::last_write_time(now.front()).time_since_epoch().count())});
+                om_log({"\t\tcompare:",now.front(),"\t",std::to_string(fs::last_write_time(now.front()).time_since_epoch().count())});
                 if(later(now.front(), target)){need=1;break;}
                 for(const auto& i:dependency[now.front()]){now.push(i);}
                 now.pop();
             }
             return need;
         }
-        inline bool _depend_check(const fs::path& target,const fs::path& last="",bool entrance=1){
+        inline bool _depend_check(const fs::path& target,bool entrance=1){
             static std::unordered_set<fs::path> checked;
             bool need{!fs::exists(target)};
-            om_log({target,"  \t exist:  \t",std::to_string(!need)});
+            om_log({target,"\t\t exist:  \t",std::to_string(!need)});
             if(entrance){checked.clear();}
-            else{if((!need)&&fs::exists(last)){need=later(target, last);}}
             if(!checked.insert(target).second){
-                info({"ERROR: ","only head-file can depend each other!"},red);
+                info({"\tERROR: ","only head-file can depend each other!"},red);
                 exit(1);
             }
             for(const auto& i:dependency[target]){
                 if(i.extension()==".cpp"){
                     if(!need){need|=_depend_check_head(target);}
                 }
-                else{need|=_depend_check(i,target,0);}
+                else{need|=(_depend_check(i,0)||((!need)&&fs::exists(i)&&later(i,target)));}
             }
-            om_log({target,"  \t need:   \t",std::to_string(need)});
+            om_log({target,"\t\t need:   \t",std::to_string(need)});
             if(need){run_cmd(target);}
             return need;
         }
         inline void run(fs::path target=main){
             if(target==main){for(const auto& i:dependency){if(i.first.extension()==".o"){_depend_check(i.first);}}}
+            for(const auto& i:_star_check){depend(i.first,{i.second});}
             _depend_check(target);
         }
     };
