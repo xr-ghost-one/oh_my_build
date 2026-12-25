@@ -72,7 +72,19 @@ namespace ombd {
                 exit(1);
             }else if(cmd_info){info({"done."},green);}
         #else
-            static_assert(0, "TODO");
+            std::string m_cmd{};
+            for(const auto& i:options){m_cmd+=i.data+" ";}
+            if(cmd_info){info({"[CMD]: ",clr,m_cmd},yellow);}
+            int r=system(m_cmd.c_str());
+            if(r==-1){
+                info({"\tERROR: fail to fork()"},red);
+            }else if(r==-127){
+                info({"\tERROR: fail to use shell"},red);
+            }else if(r!=0){
+                info({"\tERROR: fail to execute command: ",m_cmd},red);
+                info({"\tEXIT CODE = ",std::to_string(r)},red);
+                exit(1);
+            }else if(cmd_info){info({"done."},green);}
         #endif
     }
     inline bool later(const fs::path& file1,const fs::path& file2){return fs::last_write_time(file1)>fs::last_write_time(file2);}
